@@ -142,7 +142,8 @@ class Transfer(unittest.TestCase):
 
     def test_slow_sender_is_stopped(self):
         import socket
-        clock = [1000.0]
+        # Start the fake clock at the link's last use, so only the slow transfer can trip a limit.
+        clock = [self.lan.state.last_used]
         with patch.object(db.time, "monotonic", lambda: clock[0]):
             ip, port = self.lan.host.split(":")
             s = socket.create_connection((ip, int(port)), timeout=5)
