@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+android/build/
+windows/vendor/
+dist/
+*.keystore
+*.jks
+*.p12
+*.idsig
+.dropbridge-release-*
