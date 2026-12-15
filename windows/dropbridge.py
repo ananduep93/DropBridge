@@ -20,13 +20,22 @@ import time
 from urllib.parse import unquote_to_bytes, urlsplit
 import webbrowser
 
-WEB = Path(__file__).with_name("web")
+# When packed into DropBridge.exe, PyInstaller unpacks the web files into sys._MEIPASS.
+WEB = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "web"
+FROZEN = getattr(sys, "frozen", False)
 MAX = 256 * 1024 * 1024
 PRIVATE = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 ASSETS = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/desk.js": ("desk.js", "text/javascript; charset=utf-8"),
+    "/send.js": ("send.js", "text/javascript; charset=utf-8"),
 }
+# Pages served only to the laptop's own dashboard, or only to phones.
+DESK_ONLY = {"/desk.js"}
+PHONE_ONLY = {"/send.js"}
+# The phone's browser page and the older Android app both send this header. Other websites
+# can't add a custom header to a request here without the server's permission, which it never gives.
+CLIENTS = ("web-v1", "android-v1")
 # A pairing link stops working after this many seconds without a transfer.
 LINK_IDLE = 15 * 60
 # Keep at least this much free disk space after every received file.
@@ -200,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
             with state.meta:
                 qr = state.qr
             return self.respond(200, qr, "image/svg+xml")
-        elif route in ASSETS and (route != "/desk.js" or self.server.desktop):
+        elif route in ASSETS and route not in (PHONE_ONLY if self.server.desktop else DESK_ONLY):
             asset = ASSETS[route]
         else:
             return self.reply(404, error="Page not found.")
@@ -216,9 +225,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, error="Page not found.")
         origins = self.headers.get_all("Origin")
         if origins is not None and origins != ["http://" + self.server.host]:
-            return self.reply(403, error="Open the laptop QR in the DropBridge Android app.")
-        if self.headers.get_all("X-DropBridge-Client") != ["android-v1"]:
-            return self.reply(403, error="Use the DropBridge Android app to send a file.")
+            return self.reply(403, error="Scan the QR code on the laptop again.")
+        clients = self.headers.get_all("X-DropBridge-Client") or []
+        if len(clients) != 1 or clients[0] not in CLIENTS:
+            return self.reply(403, error="Open the link from the laptop's QR code to send a file.")
         state = self.server.state
         auth = self.headers.get("Authorization", "")
         if not state.check_token(auth):
@@ -346,6 +356,17 @@ def serve(ip, port, folder, session_limit=None):
     return lan, desk
 
 
+def stop(message):
+    """Print an error and exit. A double-clicked DropBridge.exe waits first so the message can be read."""
+    print(message, file=sys.stderr, flush=True)
+    if FROZEN:
+        try:
+            input("Press Enter to close.")
+        except (EOFError, KeyboardInterrupt):
+            pass
+    sys.exit(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ip", help="Override the computer's Wi-Fi IPv4 address")
@@ -360,15 +381,17 @@ def main():
         ip = private_ip(args.ip) if args.ip else detect_ip()
         lan, desk = serve(ip, args.port, args.folder.expanduser().resolve(), limit)
     except ImportError:
-        parser.exit(1, "Missing bundled QR dependency. Extract the full ZIP before running DropBridge.\n")
+        stop("Missing bundled QR dependency. Extract the full ZIP before running DropBridge.")
     except (ValueError, OSError) as err:
-        parser.exit(1, f"Could not start DropBridge: {err}\n"
-                       "Check the Wi-Fi IPv4 address (ipconfig) or try a different --port.\n")
+        stop(f"Could not start DropBridge: {err}\n"
+             "Is the laptop connected to Wi-Fi? Check its IPv4 address (ipconfig), or close "
+             "another DropBridge window that may already be running.")
     worker = threading.Thread(target=lan.serve_forever, daemon=True)
     worker.start()
     dashboard = f"http://{desk.host}/"
-    print(f"DropBridge | {dashboard}\nInbox: {lan.state.folder}\n"
-          "Keep this window open while transferring. Press Ctrl+C to stop.", flush=True)
+    print(f"DropBridge is running.\nDashboard with the QR code: {dashboard}\n"
+          f"Files are saved to: {lan.state.folder}\n"
+          "Keep this window open while sending. Close it (or press Ctrl+C) to stop.", flush=True)
     if not args.no_browser:
         threading.Thread(target=partial(webbrowser.open, dashboard), daemon=True).start()
     try:

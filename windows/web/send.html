@@ -1,2 +1,13 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DropBridge · Android app</title><link rel="stylesheet" href="/style.css"></head>
-<body><main class="mobile"><header><span class="wordmark">Drop<span>Bridge</span></span><span class="badge">● PRIVATE WI-FI</span></header><section class="intro"><h1>Use the Android app.</h1><p>Open DropBridge on Android and tap <strong>Scan laptop QR</strong>. You don't need to keep this browser page open.</p></section></main></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DropBridge · Send to laptop</title><link rel="stylesheet" href="/style.css"><script defer src="/send.js"></script></head>
+<body><main class="mobile"><header><span class="wordmark">Drop<span>Bridge</span></span><span class="badge">● PRIVATE WI-FI</span></header>
+<section class="intro"><p class="eyebrow">SEND</p><h1>Phone to laptop.</h1><p>Pick files and tap Send. They go straight to the laptop over your Wi-Fi.</p></section>
+<section class="panel" aria-label="Send files">
+<p class="notice" id="noLink" data-kind="error" hidden>This page needs the laptop's link. Scan the QR code on the laptop with your phone camera again.</p>
+<label for="files">Files <span class="sub">UP TO 256 MB EACH</span></label>
+<input type="file" id="files" multiple>
+<button type="button" id="send" disabled>Send to laptop <span>→</span></button>
+<div id="progressBox" hidden><p class="sub" id="progressText" role="status"></p><progress id="progress" max="1" value="0"></progress></div>
+<p class="notice" id="message" role="alert"></p>
+<ul id="sent" class="recent" aria-label="Sent files"></ul>
+</section>
+<footer>Keep this page open and the screen on until it says Sent. Use trusted Wi-Fi only: transfers stay on your network but are not encrypted.</footer></main></body></html>

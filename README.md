@@ -1,17 +1,28 @@
 # DropBridge
 
-Send a file from Android to Windows on trusted Wi-Fi. Scan the laptop's QR code from the native Android app, select one file, and send it to the Windows inbox. No cloud service, accounts, or phone browser.
+Send files from your phone to your Windows laptop over the same Wi-Fi. Nothing to install on the phone: you scan a QR code with the phone camera and send from the phone's browser. No cloud service, no accounts.
 
 ## Start here
 
-Version 0.3.0 is signed with a new key, so remove v0.2.0 from your phone before installing it. From 0.3.0 on, the Android app updates itself from the GitHub releases page (see `android/README.md`).
+1. From **Releases**, download `DropBridge.exe` to the laptop.
+2. Double-click `DropBridge.exe`. A black window opens and the browser shows a QR code.
+   - If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. (The app isn't code-signed, so Windows shows this once.)
+   - If Windows Firewall asks, allow **Private networks** only.
+3. Make sure the phone is on the same Wi-Fi. Open the phone camera, point it at the QR code and tap the link.
+4. On the phone page, pick one or more files and tap **Send to laptop**. They appear in **DropBridge Inbox** in your Windows home folder.
 
+Close the black window when you're done.
 
-1. Download `DropBridge-Android.apk` and `DropBridge-Windows.zip` from Releases.
-2. Extract the Windows ZIP. With Python 3.9 or newer installed, open `Start-DropBridge.cmd`.
-3. Install the provided APK (Android 6 or later), open DropBridge, and use **Scan laptop QR**. Both devices must be on the same trusted private Wi-Fi.
-4. Select a file up to 256 MB. It appears in **DropBridge Inbox** in your Windows home folder.
+## Good to know
 
-Transfers stay on the LAN but are not encrypted. Do not use public Wi-Fi or send sensitive material. Stop the receiver when finished. The pairing link stops working after 15 minutes without a transfer, and the laptop dashboard can make a new one at any time. Program and script files (such as `.exe`, `.bat`, `.lnk`) are saved with `.blocked` added so they can't run by accident. Android camera permission is used only when you scan a QR; pasting the link works without it. The app uses the system file picker rather than asking for broad storage access.
+- Up to 256 MB per file and 2 GB per session. Keep the phone page open and the screen on until it says Sent.
+- The QR link stops working after 15 minutes without a transfer. The laptop page then shows a new one. **Make a new link** on the laptop page cancels the old link straight away.
+- Transfers stay on your Wi-Fi but are not encrypted. Use your own home Wi-Fi, not public or guest Wi-Fi.
+- Program and script files (such as `.exe`, `.bat`, `.lnk`) are saved with `.blocked` added so they can't run by accident.
+- If you already have Python 3.9 or newer, `DropBridge-Windows.zip` works too: extract it and double-click `Start-DropBridge.cmd`.
 
-See `windows/README.md` for Windows Firewall and local network troubleshooting. The browser receiver dashboard stays on Windows; Android sends natively.
+See `windows/README.md` if the phone can't connect.
+
+## The old Android app
+
+Earlier versions used a DropBridge Android app. It's no longer needed: the phone's browser does the same job. Its code stays in `android/` for now, and the app still works with this receiver if it's already installed.
