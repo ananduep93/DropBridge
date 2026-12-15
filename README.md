@@ -26,3 +26,7 @@ See `windows/README.md` if the phone can't connect.
 ## The old Android app
 
 Earlier versions used a DropBridge Android app. It's no longer needed: the phone's browser does the same job. Its code stays in `android/` for now, and the app still works with this receiver if it's already installed.
+
+## Making a release
+
+On GitHub, open **Actions**, pick **Build and test**, tap **Run workflow**, keep the branch as `main`, type the new version (like `v0.3.1`) and tap **Run workflow**. When it finishes, the release appears under **Releases** with `DropBridge.exe` attached.
