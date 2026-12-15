@@ -45,7 +45,11 @@ jobs:
           yes | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" "platforms;android-35" "build-tools;35.0.1" > /dev/null
       - name: Build unsigned APK
-        run: bash android/build.sh
+        run: |
+          set -euo pipefail
+          # Tag builds take their version from the tag, so the in-app updater sees v0.3.1 as newer.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export DROPBRIDGE_VERSION="${GITHUB_REF_NAME#v}"; fi
+          bash android/build.sh
       - name: Sign APK with your release key (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:

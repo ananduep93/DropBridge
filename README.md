@@ -4,7 +4,7 @@ Send a file from Android to Windows on trusted Wi-Fi. Scan the laptop's QR code 
 
 ## Start here
 
-Version 0.3.0 is signed with a new key, so remove v0.2.0 from your phone before installing it.
+Version 0.3.0 is signed with a new key, so remove v0.2.0 from your phone before installing it. From 0.3.0 on, the Android app updates itself from the GitHub releases page (see `android/README.md`).
 
 
 1. Download `DropBridge-Android.apk` and `DropBridge-Windows.zip` from Releases.

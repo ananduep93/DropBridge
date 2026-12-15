@@ -6,6 +6,10 @@ To build on Linux, install a JDK and Android SDK platform 35 + Build Tools 35.0.
 
 GitHub Actions builds the APK on every push and pull request, and signs it with your own key when you push a version tag.
 
+## In-app updates
+
+From 0.3.0 the app checks this repository's latest GitHub release when it opens, and under **Updates** you can tap **Check for updates**. When a newer release has `DropBridge-Android.apk` attached, the app downloads it, checks that it is DropBridge, newer, and signed with the same key, then opens Android's own install screen. Android asks once to allow DropBridge to install apps. Drafts and pre-releases are ignored, so an update reaches phones only after you publish the release. The tag sets the version: `v0.3.1` becomes version code 301. The Windows receiver doesn't update itself; download its ZIP from the release.
+
 ## Set up your signing key (once)
 
 Android only installs an update when it is signed with the same key as the installed app, so keep this key safe and backed up. Never commit it: `.gitignore` already skips `*.jks`.
