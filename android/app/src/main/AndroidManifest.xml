@@ -1,11 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.ananduep93.dropbridge" android:versionCode="2" android:versionName="0.2.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.ananduep93.dropbridge" android:versionCode="300" android:versionName="0.3.0">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application android:label="DropBridge" android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@style/AppTheme" android:icon="@drawable/dropbridge_icon">
         <activity android:name=".MainActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
+        <provider android:name=".UpdateFileProvider" android:authorities="io.github.ananduep93.dropbridge.update" android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>
