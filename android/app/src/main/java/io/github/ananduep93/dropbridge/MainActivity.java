@@ -37,7 +37,7 @@ public final class MainActivity extends Activity {
     private static final int BG=0xff0e1316, PANEL=0xff172125, INK=0xffecf5f4, MUTE=0xffabc1c2, MINT=0xff83f4d5, ERR=0xffffaaa7;
     private LinearLayout column;
     private TextView target, selected, status;
-    private Button scan, paste, choose, send;
+    private Button scan, paste, choose, send, cancel;
     private ProgressBar progress;
     private Pair pair;
     private Uri file;
@@ -50,6 +50,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService scanPool = Executors.newSingleThreadExecutor();
     private final ExecutorService transferPool = Executors.newSingleThreadExecutor();
     private volatile HttpURLConnection connection;
+    private volatile boolean cancelled;
+    private Future<?> job;
     private volatile long lastFrame;
 
     private int dp(float v) { return Math.round(getResources().getDisplayMetrics().density*v); }
@@ -91,6 +93,7 @@ public final class MainActivity extends Activity {
         selected=text("No file selected · up to 256 MB",15,MUTE); add(fileBox,selected,4);
         choose=button(fileBox,"Choose one file",false,v->pick());
         send=button(fileBox,"Send file",true,v->upload());
+        cancel=button(fileBox,"Cancel",false,v->cancelUpload());
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); progress.setProgressTintList(ColorStateList.valueOf(MINT)); progress.setVisibility(View.GONE); add(fileBox,progress,9);
         status=text("",15,MUTE); status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); add(fileBox,status,8);
@@ -102,6 +105,7 @@ public final class MainActivity extends Activity {
         boolean ready=pair!=null && file!=null && !busy && size<=MAX;
         scan.setEnabled(!busy); paste.setEnabled(!busy); choose.setEnabled(!busy); send.setEnabled(ready);
         for (Button b : new Button[]{scan,paste,choose,send}) b.setAlpha(b.isEnabled()?1f:.45f);
+        cancel.setVisibility(busy?View.VISIBLE:View.GONE); cancel.setEnabled(busy&&!cancelled);
     }
     private void show(String message, int color) { status.setTextColor(color); status.setText(message); }
     private void paired(Pair p) {
@@ -224,12 +228,19 @@ public final class MainActivity extends Activity {
         int pct=total>0?(int)Math.min(100,(100*current)/total):0;
         runOnUiThread(()->{if(!isDestroyed()){progress.setIndeterminate(false);progress.setProgress(pct);}});
     }
+    private void cancelUpload(){
+        if(!busy||cancelled)return;
+        cancelled=true; update(); show("Cancelling…",MUTE);
+        final HttpURLConnection c=connection; final Future<?> running=job;
+        // Closing the connection can touch the network, so it runs off the UI thread.
+        new Thread(()->{if(c!=null)c.disconnect(); if(running!=null)running.cancel(true);}).start();
+    }
     private void upload(){
         if(busy||pair==null||file==null||size>MAX)return;
         final Pair p=pair; final Uri uri=file; final String name=fileName; final long known=size;
-        busy=true; update(); progress.setVisibility(View.VISIBLE); progress.setProgress(0); progress.setIndeterminate(known<0);
+        cancelled=false; busy=true; update(); progress.setVisibility(View.VISIBLE); progress.setProgress(0); progress.setIndeterminate(known<0);
         show(known<0?"Preparing the file…":"Sending…",MUTE);
-        transferPool.execute(()->{
+        job=transferPool.submit(()->{
             File cache=null;
             boolean ok=false;
             String result;
@@ -239,7 +250,7 @@ public final class MainActivity extends Activity {
                     cache=File.createTempFile("dropbridge-upload-",".part",getCacheDir());
                     try(InputStream in=open(uri); OutputStream out=new FileOutputStream(cache)){
                         byte[] buffer=new byte[65536]; length=0;
-                        for(int n;(n=in.read(buffer))!=-1;){length+=n;if(length>MAX)throw new IOException("This file is above the 256 MB limit.");out.write(buffer,0,n);}
+                        for(int n;(n=in.read(buffer))!=-1;){if(cancelled)throw new IOException("Cancelled.");length+=n;if(length>MAX)throw new IOException("This file is above the 256 MB limit.");out.write(buffer,0,n);}
                     }
                 }
                 HttpURLConnection c=(HttpURLConnection)p.upload.openConnection(Proxy.NO_PROXY); connection=c;
@@ -254,7 +265,7 @@ public final class MainActivity extends Activity {
                 try(InputStream in=cache!=null?new FileInputStream(cache):open(uri);OutputStream out=c.getOutputStream()){
                     byte[] buf=new byte[65536];long done=0,tick=0;
                     for(int n;(n=in.read(buf))!=-1;){
-                        if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled.");
+                        if(cancelled||Thread.currentThread().isInterrupted())throw new IOException("Cancelled.");
                         if(done+n>length)throw new IOException("The selected file changed. Pick it again.");
                         out.write(buf,0,n);done+=n;
                         long now=SystemClock.elapsedRealtime();
@@ -271,7 +282,7 @@ public final class MainActivity extends Activity {
                     msg=json.optString("error",null);saved=json.optString("name",name);
                 }catch(Exception ignored){}
                 ok=statusCode==201;
-                result=ok?"Saved on your laptop: "+saved:msg!=null?msg:"The laptop rejected the transfer ("+statusCode+").";
+                result=ok?"Saved on your laptop: "+saved+(saved.endsWith(".blocked")?" (renamed so it can’t run by accident)":""):msg!=null?msg:"The laptop rejected the transfer ("+statusCode+").";
             }catch(SocketTimeoutException|ConnectException|NoRouteToHostException e){
                 result="Couldn’t reach the laptop. Check Wi-Fi and keep the Windows receiver open.";
             }catch(IOException e){
@@ -279,10 +290,11 @@ public final class MainActivity extends Activity {
                 result=msg!=null&&(msg.startsWith("This file")||msg.startsWith("The selected file"))?msg:"Transfer interrupted. Check Wi-Fi and try again.";
             }catch(Exception e){result="Couldn’t send the selected file. Please try again.";}
             finally{if(connection!=null){connection.disconnect();connection=null;}if(cache!=null)cache.delete();}
+            if(cancelled&&!ok)result="Transfer cancelled.";
             final boolean success=ok; final String message=result;
             runOnUiThread(()->{
                 if(isDestroyed())return;
-                busy=false; progress.setIndeterminate(false);progress.setProgress(success?100:0);
+                busy=false; cancelled=false; job=null; progress.setIndeterminate(false);progress.setProgress(success?100:0);
                 if(success){file=null;selected.setText("No file selected · up to 256 MB");}
                 else progress.setVisibility(View.GONE);
                 show(message,success?MINT:ERR); update();

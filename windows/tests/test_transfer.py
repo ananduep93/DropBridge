@@ -34,7 +34,11 @@ class Transfer(unittest.TestCase):
     def setUp(self):
         for path in self.folder.iterdir():
             path.unlink()
-        self.lan.state.recent.clear()
+        state = self.lan.state
+        state.recent.clear()
+        state.received = 0
+        state.session_limit = None
+        state.last_used = db.time.monotonic()
 
     def upload(self, body=b"hello\x00world", name="report.pdf", token=None):
         url = "http://" + self.lan.host
@@ -80,6 +84,91 @@ class Transfer(unittest.TestCase):
     def test_name_cleanup(self):
         self.assertEqual(db.safe_name(quote("COM1.txt")), "_COM1.txt")
         self.assertEqual(db.safe_name(quote("../photo.png")), "_photo.png")
+        self.assertEqual(db.safe_name(quote("..")), "file")
+        self.assertEqual(db.safe_name(quote("invoice.pdf\u202e.exe")), "invoice.pdf_.exe.blocked")
+
+    def test_risky_files_are_renamed(self):
+        for name in ("report.pdf.exe", "setup.MSI", "run.bat", "link.lnk"):
+            code, info = self.upload(b"MZ", name=name)
+            self.assertEqual(code, 201)
+            self.assertTrue(info["name"].endswith(".blocked"), info)
+            self.assertTrue(info["blocked"])
+        code, info = self.upload(b"ok", name="photo.jpg")
+        self.assertEqual(info["name"], "photo.jpg")
+        self.assertFalse(info["blocked"])
+
+    def test_link_expires_when_idle(self):
+        state = self.lan.state
+        old = state.token
+        state.last_used -= db.LINK_IDLE + 1
+        with self.assertRaises(HTTPError) as seen:
+            self.upload(token=old)
+        self.assertEqual(seen.exception.code, 401)
+        self.assertNotEqual(state.token, old)
+        self.assertIn(state.token, state.lan)
+        self.assertEqual(self.upload()[0], 201)
+
+    def test_new_link_only_from_dashboard(self):
+        state = self.lan.state
+        old = state.token
+        desk = "http://" + self.desk.host
+        for headers in ({}, {"X-DropBridge-Desk": "1", "Origin": "http://evil.example"},
+                        {"Origin": desk}):
+            with self.assertRaises(HTTPError) as seen:
+                self.open(Request(desk + "/new-link", data=b"", headers=headers))
+            self.assertEqual(seen.exception.code, 404)
+        self.assertEqual(state.token, old)
+        r = Request(desk + "/new-link", data=b"", headers={"X-DropBridge-Desk": "1", "Origin": desk})
+        with self.open(r) as response:
+            self.assertEqual(response.status, 200)
+        self.assertNotEqual(state.token, old)
+        with self.open(desk + "/status") as response:
+            self.assertIn(state.token, json.load(response)["url"])
+
+    def test_session_limit(self):
+        self.lan.state.session_limit = 10
+        self.assertEqual(self.upload(b"12345678")[0], 201)
+        with self.assertRaises(HTTPError) as seen:
+            self.upload(b"12345")
+        self.assertEqual(seen.exception.code, 413)
+
+    def test_low_disk_space(self):
+        usage = db.shutil.disk_usage(self.folder)._replace(free=db.RESERVE)
+        with patch.object(db.shutil, "disk_usage", return_value=usage):
+            with self.assertRaises(HTTPError) as seen:
+                self.upload(b"x")
+        self.assertEqual(seen.exception.code, 507)
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_slow_sender_is_stopped(self):
+        import socket
+        clock = [1000.0]
+        with patch.object(db.time, "monotonic", lambda: clock[0]):
+            ip, port = self.lan.host.split(":")
+            s = socket.create_connection((ip, int(port)), timeout=5)
+            self.addCleanup(s.close)
+            s.sendall(("POST /upload HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\n"
+                       "X-DropBridge-Client: android-v1\r\nX-File-Name: slow.bin\r\n"
+                       "Content-Length: 100000\r\n\r\n" % (self.lan.host, self.lan.state.token)).encode())
+            s.sendall(b"x")
+            db.time.sleep(0.3)
+            clock[0] += 60
+            s.sendall(b"x")
+            reply = b""
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                reply += chunk
+        self.assertIn(b" 408 ", reply.split(b"\r\n")[0])
+        self.assertFalse(list(self.folder.iterdir()))
+        self.assertEqual(self.upload()[0], 201)
+
+    def test_leftovers_removed_on_start(self):
+        (self.folder / ".receiving-abc").write_bytes(b"partial")
+        (self.folder / "keep.txt").write_bytes(b"mine")
+        db.remove_leftovers(self.folder)
+        self.assertEqual([p.name for p in self.folder.iterdir()], ["keep.txt"])
 
     def test_size_limit(self):
         with patch.object(db, "MAX", 3):
