@@ -40,10 +40,11 @@ class Transfer(unittest.TestCase):
         state.session_limit = None
         state.last_used = db.time.monotonic()
 
-    def upload(self, body=b"hello\x00world", name="report.pdf", token=None):
+    def upload(self, body=b"hello\x00world", name="report.pdf", token=None, client="android-v1", extra=None):
         url = "http://" + self.lan.host
         r = Request(url + "/upload", data=body, headers={
-            "X-DropBridge-Client": "android-v1",
+            "X-DropBridge-Client": client,
+            **(extra or {}),
             "Authorization": "Bearer " + (token if token is not None else self.lan.state.token),
             "X-File-Name": quote(name),
             "Content-Type": "application/octet-stream",
@@ -177,3 +178,28 @@ class Transfer(unittest.TestCase):
                 self.upload(b"too long")
         self.assertEqual(seen.exception.code, 413)
         self.assertFalse(list(self.folder.iterdir()))
+
+    def test_phone_browser_can_send(self):
+        page = "http://" + self.lan.host
+        code, info = self.upload(b"from the browser", name="IMG_0001.jpg", client="web-v1",
+                                 extra={"Origin": page})
+        self.assertEqual(code, 201)
+        self.assertEqual((self.folder / "IMG_0001.jpg").read_bytes(), b"from the browser")
+
+    def test_other_clients_and_sites_are_refused(self):
+        for client, extra in (("curl", None), ("web-v1", {"Origin": "http://evil.example"})):
+            with self.assertRaises(HTTPError) as seen:
+                self.upload(client=client, extra=extra)
+            self.assertEqual(seen.exception.code, 403)
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_phone_page_and_script(self):
+        lan, desk = "http://" + self.lan.host, "http://" + self.desk.host
+        with self.open(lan + "/") as response:
+            self.assertIn(b'src="/send.js"', response.read())
+        with self.open(lan + "/send.js") as response:
+            self.assertIn(b"X-DropBridge-Client", response.read())
+        for url in (desk + "/send.js", lan + "/desk.js"):
+            with self.assertRaises(HTTPError) as seen:
+                self.open(url)
+            self.assertEqual(seen.exception.code, 404)

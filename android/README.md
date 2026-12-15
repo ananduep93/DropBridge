@@ -1,4 +1,6 @@
-# Native Android sender
+# Native Android sender (optional)
+
+You no longer need this app: the phone can send from its browser after scanning the laptop QR code with its camera. The app still works with the receiver if it is installed. Releases only include the APK when the signing key below is set up.
 
 Framework Java UI, Android file picker, camera preview with ZXing Core for on-device QR decoding. No WebView. APK application ID: `io.github.ananduep93.dropbridge`. It works with Windows receiver v0.3.0.
 

@@ -29,9 +29,59 @@ jobs:
         working-directory: windows
         run: python -m unittest discover -s tests -v
 
+  windows-exe:
+    name: Windows app (DropBridge.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned dependencies and PyInstaller
+        run: |
+          python -m pip install --require-hashes --no-deps -r windows/requirements.txt
+          python -m pip install pyinstaller==6.22.3
+      - name: Build one-file DropBridge.exe (no Python needed on the laptop)
+        working-directory: windows
+        run: >
+          pyinstaller --onefile --console --name DropBridge
+          --add-data "${{ github.workspace }}\windows\web;web"
+          --distpath "${{ github.workspace }}\dist"
+          --workpath "${{ runner.temp }}\pyi" --specpath "${{ runner.temp }}\pyi"
+          dropbridge.py
+      - name: Check that DropBridge.exe starts and serves its pages
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\DropBridge.exe -ArgumentList '--no-browser' -PassThru `
+            -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
+              Start-Sleep -Seconds 1
+              try { $status = Invoke-RestMethod http://127.0.0.1:8765/status; $ok = $true } catch {}
+            }
+            if (-not $ok) { throw "DropBridge.exe did not start" }
+            if ($status.url -notmatch '^http://[0-9.]+:8765/#') { throw "No pairing link: $($status.url)" }
+            $page = (Invoke-WebRequest http://127.0.0.1:8765/ -UseBasicParsing).Content
+            if ($page -notmatch 'phone camera') { throw "Dashboard page missing" }
+            $qr = Invoke-WebRequest http://127.0.0.1:8765/pair.svg -UseBasicParsing
+            if ([string]$qr.Headers['Content-Type'] -notmatch 'svg' -or $qr.RawContentLength -lt 200) { throw "QR code missing" }
+            Write-Host "DropBridge.exe works: $($status.url -replace '#.*', '#...')"
+          } finally {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Content out.txt, err.txt -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/DropBridge.exe
+          if-no-files-found: error
+
   android:
-    name: Android APK
+    name: Android APK (optional, old sender app)
     runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-java@v4
@@ -50,8 +100,8 @@ jobs:
           # Tag builds take their version from the tag, so the in-app updater sees v0.3.1 as newer.
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export DROPBRIDGE_VERSION="${GITHUB_REF_NAME#v}"; fi
           bash android/build.sh
-      - name: Sign APK with your release key (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Sign APK with your release key (tags only, skipped when no key is set up)
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_SIGNING_KEY == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -82,7 +132,7 @@ jobs:
   release:
     name: Draft GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [receiver-tests, android]
+    needs: [receiver-tests, windows-exe, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -91,6 +141,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: android-apk
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe
           path: dist
       - name: Build Windows ZIP with bundled libraries
         run: |
@@ -104,5 +158,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/DropBridge-Android.apk dist/DropBridge-Windows.zip \
+          set -euo pipefail
+          files=(dist/DropBridge.exe dist/DropBridge-Windows.zip)
+          # The Android app is optional now. Attach it only when it was signed with your key.
+          if [ -f apk/DropBridge-Android.apk ]; then files+=(apk/DropBridge-Android.apk); fi
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --draft --title "DropBridge $GITHUB_REF_NAME" --generate-notes
